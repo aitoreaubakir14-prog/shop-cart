@@ -1,0 +1,114 @@
+<!DOCTYPE html>
+<html lang="kk">
+<head>
+<meta charset="UTF-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FreshMarket</title>
+<style>
+*{box-sizing:border-box;margin:0}body{font-family:"Segoe UI",sans-serif;background:#0f172a;color:#e2e8f0;padding:20px}
+main{max-width:900px;margin:auto;display:grid;gap:16px}.card{background:#1e293b;border-radius:16px;padding:18px}
+nav,.row{display:flex;gap:8px;flex-wrap:wrap;align-items:center;justify-content:space-between}
+input,select{width:100%;padding:11px;border-radius:10px;border:1px solid #475569;background:#0f172a;color:#fff}
+button{padding:10px 14px;border:0;border-radius:10px;background:#f59e0b;color:#111;font-weight:600;cursor:pointer}
+button.ghost{background:#334155;color:#fff}button:disabled{opacity:.4}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(160px,1fr));gap:12px}.item{text-align:center}.icon{font-size:46px}
+.row{padding:8px 0;border-bottom:1px solid #334155}form{display:grid;gap:10px}.auth{max-width:360px;margin:8vh auto}.msg{color:#fbbf24}
+</style>
+</head>
+<body><main id="app"></main>
+<script>
+const TAX_RATE = 14; // config.py мәнімен бірдей
+const PRODUCTS = [
+  ["🍎","Алма","Жеміс",600,20],["🍌","Банан","Жеміс",850,15],["🍞","Нан","Наубайхана",180,30],["🥐","Круассан","Наубайхана",450,10],
+  ["🥛","Сүт","Сүт өнімі",520,25],["🧀","Ірімшік","Сүт өнімі",1400,8],["🥤","Шырын","Сусын",700,12],["💧","Су","Сусын",200,50]
+];
+const app = document.getElementById("app");
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch { return d; } };
+const save = (k, v) => localStorage.setItem(k, JSON.stringify(v));
+let user = load("user", null), view = "catalog", query = "", category = "Барлығы", message = "";
+
+const cart = () => load("cart:" + user, {});
+const sum = c => Object.entries(c).reduce((s, [i, q]) => s + PRODUCTS[i][3] * q, 0);
+const total = s => s + Math.round(s * TAX_RATE / 100);
+
+async function hash(text) {
+  const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text));
+  return [...new Uint8Array(bytes)].map(b => b.toString(16).padStart(2, "0")).join("");
+}
+async function auth(event) {
+  event.preventDefault();
+  const f = event.target, name = f.login.value.trim(), users = load("users", {});
+  const register = event.submitter.value === "register";
+  if (!name || f.password.value.length < 6) message = "Логин жазыңыз, құпиясөз кемінде 6 таңба";
+  else {
+    const h = await hash(f.password.value);
+    if (register && Object.hasOwn(users, name)) message = "Бұл логин бос емес";
+    else if (!register && users[name] !== h) message = "Логин немесе құпиясөз қате";
+    else { users[name] = h; save("users", users); user = name; save("user", user); message = ""; }
+  }
+  draw();
+}
+function go(v) { view = v; message = ""; draw(); }
+function logout() { user = null; save("user", null); go("catalog"); }
+function change(i, d) {
+  const c = cart();
+  c[i] = Math.min(PRODUCTS[i][4], Math.max(0, (c[i] || 0) + d));
+  if (!c[i]) delete c[i];
+  save("cart:" + user, c); draw();
+}
+function order(event) {
+  event.preventDefault();
+  const f = event.target, c = cart();
+  if (!/^\+?\d{10,12}$/.test(f.phone.value.replace(/[\s()-]/g, ""))) { message = "Телефон нөмірі қате"; return draw(); }
+  if (!f.address.value.trim()) { message = "Мекенжайды жазыңыз"; return draw(); }
+  const orders = load("orders:" + user, []);
+  orders.unshift({ date: new Date().toLocaleString("ru-RU"), total: total(sum(c)),
+    items: Object.entries(c).map(([i, q]) => PRODUCTS[i][1] + " × " + q).join(", ") });
+  save("orders:" + user, orders); save("cart:" + user, {});
+  view = "orders"; message = "Тапсырыс қабылданды!"; draw();
+}
+function products() {
+  const list = PRODUCTS.map((p, i) => [p, i]).filter(([p]) =>
+    (category === "Барлығы" || p[2] === category) && p[1].toLowerCase().includes(query.toLowerCase()));
+  const c = cart();
+  return list.map(([p, i]) => `<div class="card item"><div class="icon">${p[0]}</div><h3>${p[1]}</h3><p>${p[3]} ₸</p>
+    <p>Қалды: ${p[4] - (c[i] || 0)}</p><button onclick="change(${i},1)" ${(c[i] || 0) >= p[4] ? "disabled" : ""}>Себетке</button></div>`).join("") || "Тауар табылмады";
+}
+function draw() {
+  if (!user) {
+    app.innerHTML = `<form class="card auth" onsubmit="auth(event)"><h1>🛒 FreshMarket</h1>
+      <input name="login" placeholder="Логин"><input name="password" type="password" placeholder="Құпиясөз">
+      <p class="msg">${message}</p><button value="login">Кіру</button><button value="register" class="ghost">Тіркелу</button></form>`;
+    return;
+  }
+  const c = cart(), s = sum(c), count = Object.values(c).reduce((a, b) => a + b, 0);
+  let body = "";
+  if (view === "catalog") {
+    const cats = ["Барлығы", ...new Set(PRODUCTS.map(p => p[2]))];
+    body = `<div class="card row"><input placeholder="Тауар іздеу" value="" id="search">
+      <select id="cat">${cats.map(x => `<option ${x === category ? "selected" : ""}>${x}</option>`).join("")}</select></div>
+      <div class="grid" id="list">${products()}</div>`;
+  } else if (view === "cart") {
+    body = !count ? `<div class="card">Себет бос</div>` : `<div class="card">${Object.entries(c).map(([i, q]) =>
+      `<div class="row"><span>${PRODUCTS[i][0]} ${PRODUCTS[i][1]} × ${q}</span><span>${PRODUCTS[i][3] * q} ₸
+      <button class="ghost" onclick="change(${i},-1)">−</button> <button class="ghost" onclick="change(${i},1)">+</button></span></div>`).join("")}
+      <p>Салық ${TAX_RATE}%: ${total(s) - s} ₸</p><h2>Барлығы: ${total(s)} ₸</h2></div>
+      <form class="card" onsubmit="order(event)"><h3>Жеткізу</h3><input name="phone" placeholder="Телефон">
+      <input name="address" placeholder="Мекенжай"><p class="msg">${message}</p><button>Тапсырыс беру</button></form>`;
+  } else {
+    body = `<p class="msg">${message}</p>` + (load("orders:" + user, []).map(o =>
+      `<div class="card"><b>${o.date}</b><p>${o.items}</p><h3>${o.total} ₸</h3></div>`).join("") || `<div class="card">Тапсырыс жоқ</div>`);
+  }
+  app.innerHTML = `<nav class="card"><b>🛒 FreshMarket</b><span>
+    <button class="ghost" onclick="go('catalog')">Каталог</button> <button onclick="go('cart')">Себет (${count})</button>
+    <button class="ghost" onclick="go('orders')">Тапсырыстар</button> <button class="ghost" onclick="logout()">Шығу</button></span></nav>${body}`;
+  const search = document.getElementById("search");
+  if (search) {
+    search.value = query;
+    search.oninput = () => { query = search.value; document.getElementById("list").innerHTML = products(); };
+    document.getElementById("cat").onchange = e => { category = e.target.value; draw(); };
+  }
+}
+draw();
+</script>
+</body>
+</html>
