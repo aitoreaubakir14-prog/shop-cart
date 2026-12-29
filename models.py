@@ -6,3 +6,6 @@ class Product:
 
     def __str__(self):
         return f"{self._name}: {self._price} x {self._qty}"
+
+    def total(self):
+        return self._price * self._qty
